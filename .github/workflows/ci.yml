@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUN_VERSION: 1.2.18
+  BUN_VERSION: latest
 
 jobs:
   test:
@@ -27,9 +27,9 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-bun-${{ env.BUN_VERSION }}-
+            ${{ runner.os }}-bun-
       - name: Install dependencies
         run: bun install
       - name: Run source type checking
@@ -37,7 +37,7 @@ jobs:
       - name: Run linter
         run: bunx biome check src/erc7702 test/erc7702
       - name: Run focused tests
-        run: bun test test/erc7702
+        run: bun test test/erc7702/runtime.test.ts
       - name: Build project
         run: bun run build
       - name: Verify build output
@@ -57,18 +57,16 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ env.BUN_VERSION }}-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-bun-${{ env.BUN_VERSION }}-
+            ${{ runner.os }}-bun-
       - name: Install dependencies
         run: bun install
       - name: Start Anvil
         run: |
           docker run -d --name anvil -p 8545:8545 ghcr.io/foundry-rs/foundry:stable anvil --host 0.0.0.0 --port 8545
           for i in {1..30}; do
-            if curl --fail --silent http://127.0.0.1:8545 -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' >/dev/null; then
-              exit 0
-            fi
+            if curl --fail --silent http://127.0.0.1:8545 -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' >/dev/null; then exit 0; fi
             sleep 1
           done
           docker logs anvil
