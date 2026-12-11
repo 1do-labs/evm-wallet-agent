@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "**/*.test.ts", "**/*.spec.ts"],
+  "compilerOptions": {
+    // Less strict for test files to allow mocking and testing patterns
+    "exactOptionalPropertyTypes": false
+  }
+}
