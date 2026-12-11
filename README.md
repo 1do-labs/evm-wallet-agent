@@ -1,44 +1,83 @@
 # evm-wallet-agent
 
-本地 MCP EVM 钱包代理。支持 EVM 钱包、合约、代币和通用 ERC-7702。
+本地运行的 EVM 钱包 MCP server。把钱包、网络、合约和 ERC-7702 操作提供给 Codex 等 MCP 客户端，同时让私钥留在本机。
 
-Local MCP wallet agent for EVM accounts, contracts, tokens, and generic ERC-7702.
+A local EVM wallet MCP server for Codex and other MCP clients. It exposes wallet, network, contract, token, and ERC-7702 operations while keeping private keys on your machine.
 
-## 快速开始 | Quick start
+## Use with Codex
+
+### 1. Install Bun
+
+Install [Bun](https://bun.sh/) 1.2+ and verify it:
 
 ```bash
-bunx evm-wallet-agent
+bun --version
 ```
+
+Node.js 20+ is also required for the build scripts.
+
+### 2. Add the MCP server to Codex
+
+The command below registers this server with the Codex CLI. Codex starts it locally when a session needs a wallet tool.
 
 ```bash
-claude mcp add evm-wallet-agent bunx evm-wallet-agent@latest
+codex mcp add evm-wallet-agent -- bunx evm-wallet-agent@latest
 ```
 
-把测试私钥放入本地环境变量：
+To run the published package directly:
 
-```text
+```bash
+bunx evm-wallet-agent@latest
+```
+
+Check the registration with:
+
+```bash
+codex mcp list
+```
+
+### 3. Configure a test wallet
+
+Import a test-only private key through the wallet tools, or provide it to the local process as an environment variable:
+
+```bash
 WALLET_PRIVATE_KEY=0x...
 ```
 
-然后对 Agent 说：
+PowerShell:
 
-```text
-连接我的钱包，切换到 Sepolia，查询余额。
-Connect my wallet, switch to Sepolia, and check the balance.
+```powershell
+$env:WALLET_PRIVATE_KEY = "0x..."
+codex
 ```
 
-私钥只在本地进程内存中使用。Private keys stay in the local process memory.
+Use a funded test account on Sepolia or Anvil first. Never put a production private key in a repository, shell history, issue, or prompt. The key is read by the local MCP process and is not sent to a hosted service by this package.
 
-## 支持功能 | Features
+### 4. Ask Codex
 
-- EVM 钱包、余额和交易 / wallets, balances, and transactions
-- ERC-20 与 ERC-721 / ERC-20 and ERC-721
-- 合约读取、模拟和写入 / contract reads, simulations, and writes
-- 消息与 EIP-712 签名 / message and EIP-712 signing
-- 自定义 EVM 网络 / custom EVM networks
-- 通用 ERC-7702 授权 / generic ERC-7702 authorization
+Start Codex and use plain language:
 
-ERC-7702 工具：
+```text
+Connect my test wallet, switch to Sepolia, and show the native balance.
+
+Read the ERC-20 balance for 0x... on Sepolia.
+
+Prepare an ERC-7702 authorization for implementation 0x..., show me the
+authorization, and wait for my approval before submitting anything.
+```
+
+For write operations, review the target, chain, value, calldata, and gas before approving the request.
+
+## What this server provides
+
+- Wallet connection, accounts, native balances, and transactions
+- ERC-20 and ERC-721 reads and transfers
+- Contract reads, simulations, and writes
+- Message and EIP-712 signing
+- Custom EVM networks through `EVM_RPC_URL_<chainId>`
+- Generic ERC-7702 status, authorization, signing, activation, and receipt tools
+
+ERC-7702 tools:
 
 ```text
 erc7702_status
@@ -48,30 +87,39 @@ erc7702_activate
 erc7702_wait_transaction
 ```
 
-协议专用 Runtime App 不放在本仓库。Protocol-specific Runtime Apps belong in their own MCP repository.
+Protocol-specific Runtime Apps are separate MCP servers. This repository supplies the neutral wallet and signing boundary they can call; it does not embed a 1Do-specific app.
 
-## 开发 | Development
+## Network configuration
+
+Set a chain-specific RPC endpoint when the default endpoint is not suitable:
 
 ```bash
-bun install
+EVM_RPC_URL_11155111=https://...
+```
+
+The suffix is the numeric chain ID. Keep RPC URLs private when they contain credentials.
+
+## Develop and verify locally
+
+```bash
+bun install --frozen-lockfile
 bun run typecheck:src
+bunx biome check src/erc7702 test/erc7702
 bun test test/erc7702
 bun run build
 ```
 
-自定义 RPC 使用 `EVM_RPC_URL_<chainId>`，例如 `EVM_RPC_URL_11155111`。
+Architecture and ERC-7702 details:
 
-Use `EVM_RPC_URL_<chainId>` for a custom RPC endpoint.
+- [docs/architecture.md](docs/architecture.md)
+- [docs/erc7702.md](docs/erc7702.md)
 
-架构见 [docs/architecture.md](docs/architecture.md) 和 [docs/erc7702.md](docs/erc7702.md)。
+## Troubleshooting
 
-See [docs/architecture.md](docs/architecture.md) and [docs/erc7702.md](docs/erc7702.md).
-
-## Windows note | Windows 注意事项
-
-The package uses a cross-platform Node build script. On Windows, install Node.js 20+ and Bun, then run the same commands shown above. Custom RPC values use `EVM_RPC_URL_<chainId>` in both PowerShell and other shells.
-
-本项目使用跨平台 Node 构建脚本。Windows 安装 Node.js 20+ 和 Bun 后，直接运行上面的命令即可。PowerShell 与其他终端都使用 `EVM_RPC_URL_<chainId>` 配置自定义 RPC。
+- **Codex cannot see the tools:** run `codex mcp list`, remove a stale entry with `codex mcp remove evm-wallet-agent`, then add it again.
+- **No wallet is connected:** import a test key through the wallet tools or set `WALLET_PRIVATE_KEY` before Codex starts the server.
+- **RPC errors:** set `EVM_RPC_URL_<chainId>` for the active chain and retry.
+- **Windows:** install Bun and Node.js 20+, then use the PowerShell environment-variable example above. The same build and test commands work on Windows.
 
 ## License
 
