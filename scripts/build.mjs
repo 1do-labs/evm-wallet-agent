@@ -1,14 +1,15 @@
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import { spawnSync } from "node:child_process"
+import { createRequire } from "node:module"
 
 await rm("dist", { recursive: true, force: true })
 await mkdir("dist", { recursive: true })
 await writeFile("dist/index.js", 'export * from "../src/index.ts";\n')
 
-const tsc = process.platform === "win32" ? "npx.cmd" : "npx"
-const result = spawnSync(tsc, ["tsc", "-p", "tsconfig.build.json", "--pretty", "false", "--noCheck"], {
+const require = createRequire(import.meta.url)
+const tsc = require.resolve("typescript/bin/tsc")
+const result = spawnSync(process.execPath, [tsc, "-p", "tsconfig.build.json", "--pretty", "false", "--noCheck"], {
   stdio: "inherit",
-  shell: process.platform === "win32",
 })
 
 if (result.error) {
