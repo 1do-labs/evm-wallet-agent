@@ -44,3 +44,30 @@ it("closes on rejection, bad proofs, cancellation or timeout", async () => {
   await Bun.sleep(60)
   expect(pending.status().status).toBe("expired")
 })
+
+it("waits for the verified receipt and allows retrying a failed synchronization", async () => {
+  const approval = new BrowserApproval()
+  const hash = `0x${"1".repeat(64)}` as `0x${string}`
+  let tries = 0
+  const { url } = await approval.open(
+    request,
+    4,
+    async () => ({ stored: "digest" }),
+    async (tx) => {
+      expect(tx).toBe(hash)
+      if (tries++ === 0) throw Error("temporary")
+    },
+  )
+  try {
+    await (await fetch(url)).text()
+    await post(url, "start")
+    expect((await post(url, "0x12345678")).ok).toBe(true)
+    expect(approval.status().status).toBe("verified")
+    expect((await post(url, `receipt:${hash}`)).status).toBe(409)
+    expect(approval.status().status).toBe("verified")
+    expect((await post(url, `receipt:${hash}`)).ok).toBe(true)
+    expect(approval.status()).toEqual({ status: "confirmed", stored: "digest", txHash: hash })
+  } finally {
+    approval.close()
+  }
+})

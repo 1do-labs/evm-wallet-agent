@@ -20,9 +20,14 @@ export class BrowserApproval {
   private stop?: () => void
   private state = "idle"
   private stored?: string
+  private txHash?: Hex
 
   status() {
-    return { status: this.state, ...(this.stored ? { stored: this.stored } : {}) }
+    return {
+      status: this.state,
+      ...(this.stored ? { stored: this.stored } : {}),
+      ...(this.txHash ? { txHash: this.txHash } : {}),
+    }
   }
 
   close() {
@@ -33,6 +38,7 @@ export class BrowserApproval {
     input: BrowserRequest,
     proofBytes: number,
     verify: (proof: Hex) => Promise<Verification>,
+    syncReceipt?: (hash: Hex) => Promise<unknown>,
   ) {
     if (this.stop) throw new McpError(ErrorCode.InvalidRequest, "Close the pending approval first")
     const path = `/${randomBytes(24).toString("hex")}`
@@ -69,18 +75,35 @@ export class BrowserApproval {
           req.method !== "POST" ||
           req.headers.origin !== `http://${host}` ||
           req.headers["content-type"] !== "text/plain" ||
-          !["opened", "signing"].includes(this.state)
+          !["opened", "signing", ...(syncReceipt ? ["verified"] : [])].includes(this.state)
         ) {
           res.writeHead(403).end()
           return
         }
+        const readyForReceipt = this.state === "verified"
         const readyForProof = this.state === "signing"
         this.state = "verifying"
         try {
           let body = ""
           for await (const chunk of req) {
             body += chunk.toString()
-            if (body.length > 2 + proofBytes * 2) throw new Error("Oversized proof")
+            if (body.length > Math.max(74, 2 + proofBytes * 2)) throw new Error("Oversized proof")
+          }
+          if (readyForReceipt) {
+            if (!syncReceipt || !/^receipt:0x[0-9a-f]{64}$/i.test(body))
+              throw Error("Invalid receipt")
+            const hash = body.slice(8) as Hex
+            try {
+              await syncReceipt(hash)
+            } catch {
+              this.state = "verified"
+              res.writeHead(409).end()
+              return
+            }
+            this.txHash = hash
+            finish("confirmed")
+            res.writeHead(204).end()
+            return
           }
           if (body === "start" && !readyForProof && this.stop === cancel) {
             this.state = "signing"
@@ -105,7 +128,8 @@ export class BrowserApproval {
           const verified = await verify(body as Hex)
           if (!verified || this.stop !== cancel) throw new Error("Invalid approval")
           if (typeof verified === "object") this.stored = verified.stored
-          finish("verified")
+          if (syncReceipt) this.state = "verified"
+          else finish("verified")
           if (verified === true) res.writeHead(204).end()
           else
             res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(verified))
@@ -115,6 +139,7 @@ export class BrowserApproval {
         }
       },
     )
+    this.txHash = undefined
     this.stored = undefined
     this.state = "waiting"
     this.stop = cancel
@@ -235,13 +260,26 @@ sign.onclick = async () => {
         submit.hidden = false
         submit.onclick = async () => {
           submit.disabled = true
+          let submittedHash
           try {
             await check()
             const hash = await wallet.request({method:"eth_sendTransaction",params:[transaction]})
             if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw Error()
+            submittedHash = hash
             statusText.textContent = "交易已提交，尚未确认。交易哈希 " + hash
+            let receipt
+            for(let i=0;i<90;i++){
+              receipt=await wallet.request({method:"eth_getTransactionReceipt",params:[hash]})
+              if(receipt) break
+              await new Promise(resolve=>setTimeout(resolve,1000))
+            }
+            if(!receipt) {statusText.textContent="交易等待确认，请凭交易哈希稍后同步 " + hash;return}
+            if(receipt.status!=="0x1"){statusText.textContent="交易已回滚，业务操作未完成。"+hash;return}
+            const synced=await send("receipt:"+hash)
+            statusText.textContent=synced.ok ? "交易已确认，数据库已同步。交易哈希 "+hash : "交易已确认，数据库同步待重试。请保留交易哈希 "+hash
+
           } catch {
-            statusText.textContent = "未确认交易提交，请在钱包中检查状态。"
+            statusText.textContent = submittedHash ? "交易待核对，请保留交易哈希 " + submittedHash : "未确认交易提交，请在钱包中检查状态。"
           }
         }
       } catch {

@@ -41,7 +41,7 @@ export function createMcpServer(runtimes = process.env.EVM_WALLET_RUNTIMES ?? ""
   const server = new Server(
     {
       name: "evm-wallet-agent",
-      version: "0.5.0",
+      version: "0.6.0",
     },
     {
       capabilities: {

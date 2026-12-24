@@ -6,6 +6,7 @@ import { proofBytes, verifyAccount } from "../../smart-accounts/verification.js"
 import { appArgs, prepareApp, quote, sessionState } from "./apps.js"
 import { browserRequest } from "./browser.js"
 import { claimTools } from "./claims.js"
+import { chainId } from "./deployment.js"
 import { settlement } from "./execution.js"
 import { flashTest } from "./flash.js"
 import { manage, manageArgs } from "./manage.js"
@@ -20,11 +21,35 @@ const uint = z
 const payment = { wallet: address, asset: address, to: address, value: uint, deadline: uint }
 
 export function oneDoTools() {
-  const approval = new BrowserApproval()
+  const approval = new BrowserApproval(600_000)
   return {
     close: () => approval.close(),
     tools: [
       ...claimTools(approval),
+      defineTool(
+        "onedo_transfer_sync",
+        "Verify a confirmed payment, redpacket or Gift receipt and synchronize its stored status. No signature is accepted.",
+        { id: z.string().regex(/^[a-f0-9]{64}$/), txHash: bytes(32) },
+        async (input) => post(apiOrigin(), "/api/signed-transfers", input, "PATCH"),
+      ),
+      defineTool(
+        "onedo_will_sync",
+        "Verify a Will execution or reset receipt and synchronize the saved plans.",
+        {
+          wallet: address,
+          txHash: bytes(32),
+          planHash: bytes(32).optional(),
+          reset: z.boolean().optional(),
+        },
+        async ({ reset, ...input }) => {
+          if ((reset && input.planHash) || (!reset && !input.planHash))
+            throw new Error("Choose reset or a plan hash")
+          return post(apiOrigin(), reset ? "/api/will/invalidation" : "/api/will/executions", {
+            ...input,
+            chainId,
+          })
+        },
+      ),
       defineTool(
         "onedo_order_sync",
         "After a confirmed fill or cancellation, synchronize the published order. The API checks the transaction receipt and the matching on-chain event.",
@@ -41,7 +66,7 @@ export function oneDoTools() {
       ),
       defineTool(
         "onedo_app_manage",
-        "Request a direct PQ wallet confirmation for cancelling an order or invalidating ALL current Will plans. Requires a separate transaction confirmation.",
+        "Request a wallet confirmation for cancelling an order or invalidating ALL current Will plans. Requires a separate transaction confirmation.",
         manageArgs,
         async (input) => manage(approval, input),
       ),
@@ -106,6 +131,13 @@ export function oneDoTools() {
               if (saved.id !== prepared.authorizationHash.slice(2)) return false
               return { ...tx, stored: prepared.authorizationHash }
             },
+            async (txHash) =>
+              post(
+                origin,
+                "/api/signed-transfers",
+                { id: prepared.authorizationHash.slice(2), txHash },
+                "PATCH",
+              ),
           )
           return { ...prepared, ...approvalLink }
         },
@@ -150,6 +182,23 @@ export function oneDoTools() {
               const stored = await publishApp(origin, current, proof)
               return { stored, ...(input.execute ? settlement(current, proof, input.tokens) : {}) }
             },
+            input.execute
+              ? async (txHash) => {
+                  if (prepared.app === "will")
+                    await post(origin, "/api/will/executions", {
+                      wallet: input.wallet,
+                      planHash: prepared.authorizationHash,
+                      txHash,
+                    })
+                  else
+                    await post(
+                      origin,
+                      `/api/${prepared.app === "dex" ? "dex" : "nftmarket"}/orders`,
+                      { orderHash: prepared.authorizationHash, status: "filled", txHash },
+                      "PATCH",
+                    )
+                }
+              : undefined,
           )
           return { ...prepared, ...link }
         },
@@ -162,7 +211,7 @@ export function oneDoTools() {
       ),
       defineTool(
         "onedo_approval_status",
-        "Check local approval status only. Verified does not mean paid.",
+        "Check local approval status. Verified means signature accepted. Confirmed means the transaction receipt was synchronized.",
         {},
         async () => approval.status(),
       ),

@@ -1,6 +1,6 @@
 {
   "name": "evm-wallet-agent",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Local EVM wallet MCP with ERC-7702, contract and leanSPHINCS verification, and optional Runtime adapters",
   "keywords": [
     "mcp",

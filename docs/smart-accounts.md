@@ -1,6 +1,6 @@
 # 一个钱包 MCP，按需启用 Runtime
 
-默认启动只提供通用 EVM 工具和合约签名检查。运行时适配器在本机进程内工作，不会启动第二个 MCP，只有签名发布及回执同步等操作才会访问配置的 1Do API。可安装 GitHub Release 的 v0.4.0 包，或按下面的步骤从源码构建。确认新入口可列出 onedo_runtime_status 后，可用 `codex mcp remove 1do` 移除旧的单独注册，重启客户端加载新配置。
+默认启动只提供通用 EVM 工具和合约签名检查。运行时适配器在本机进程内工作，不会启动第二个 MCP，只有签名发布及回执同步等操作才会访问配置的 1Do API。可安装 GitHub Release 的 v0.6.0 包，或按下面的步骤从源码构建。确认新入口可列出 onedo_runtime_status 后，可用 `codex mcp remove 1do` 移除旧的单独注册，重启客户端加载新配置。
 
 ## 本地启动
 
@@ -29,9 +29,9 @@ EVM_RPC_URL_705632405 = "https://rpc.hegota-devnet-0.ethpandaops.io"
 
 1. 调用 `onedo_runtime_status`，传入 `wallet`。普通 7702 要匹配已登记的实现和代码哈希。独立 PQ 合约要匹配部署记录、验证器、ERC-7913 签名者和公钥。实验性 PQ 委托还会核对委托目标和绑定账户，该地址保留原 EOA 权限，仅开放读取及会话预览。
 2. 调用 `onedo_payment_prepare`，传入 `wallet`、`asset`、`to`、`value`、`deadline`。原生币资产使用零地址，金额和 Unix 秒时间戳使用十进制字符串。付款账户和收款人必须明确。核对 nonce、签名算法、业务摘要和签名摘要。
-3. 使用同样的字段调用 `onedo_payment_request`。用安装了相应钱包的本机浏览器打开链接。链接仅供本人打开一次，三分钟内有效，禁止分享或预抓取。普通 7702 选择与钱包一致的地址，使用 `eth_signTypedData_v4`。独立 PQ 账户通过 1Do 扩展的 `onedo_signPayment` 签名。密码和签名计数由钱包管理。
+3. 使用同样的字段调用 `onedo_payment_request`。用安装了相应钱包的本机浏览器打开链接。链接仅供本人打开一次，十分钟内有效，禁止分享或预抓取。普通 7702 选择与钱包一致的地址，使用 `eth_signTypedData_v4`。独立 PQ 账户通过 1Do 扩展的 `onedo_signPayment` 签名。密码和签名计数由钱包管理。
 4. 本地进程复核链、权限、nonce、期限及 ERC-1271。通过后，页面会显示可执行的授权，切勿粘贴到聊天。支付页面在模拟和估算成功后提供独立的发送按钮。点击后还需在钱包确认 Gas 付款账户和交易。拿到哈希后再查回执。只有成功回执才能证明结算成功。
-5. `onedo_approval_status` 只报告本次签名审批状态。关闭链接使用 `onedo_approval_cancel`，这不会撤回已发送给钱包的请求、已生成的签名或已发送的交易。已签名的授权可能在到期前被使用。
+5. `onedo_approval_status` 的 verified 表示验签和保存成功，confirmed 表示交易成功且数据库已同步，txHash 是链上交易哈希。关闭链接使用 `onedo_approval_cancel`，这不会撤回已发送给钱包的请求、已生成的签名或已发送的交易。已签名的授权可能在到期前被使用。
 
 ## 能力边界
 
@@ -40,7 +40,7 @@ EVM_RPC_URL_705632405 = "https://rpc.hegota-devnet-0.ethpandaops.io"
 | `verify_contract_signature` | 用 ERC-1271 检查账户是否接受业务摘要及签名 |
 | `verify_post_quantum_signature` | 传入可信验证器和代码哈希。leanSPHINCS:160-v1 使用 40 字节公钥、6772 字节签名。application 接收 32 字节签名摘要，frame 保留完整 40 字节消息。只验签，不提交帧 |
 | `onedo_app_prepare`、`onedo_app_request` | 准备和请求 DEX、NFTMarket 订单或 Will 计划签名。检查 App 启用、Registry 许可、代码哈希及 Will 版本。独立 PQ 使用 `onedo_signApp`。签名通过后发布订单或保存计划，执行交易另行确认 |
-| `onedo_app_manage` | 独立 PQ 账户可使用 cancelOrder 取消指定订单，或 resetWill 作废当前版本的全部 Will 计划。签名后另行确认交易 |
+| `onedo_app_manage` | 普通 7702 和独立 PQ 账户可使用 cancelOrder 取消指定订单，或 resetWill 作废当前版本的全部 Will 计划。签名后另行确认交易 |
 | `onedo_flashloan_prepare_test` | 仅为已登记测试借款人的所有者构建一笔借还 1 个最小单位 TestUSDC 的交易。若原先禁用，将在同一批次启用并关闭。需要外部签名器与发送方 |
 | `onedo_flashloan_quote` | 报告指定 ERC-20 在登记的贷款合约上的流动性、费用和还款额。钱包的执行权限需另查 |
 | `onedo_session_status` | 通过账户 executeRuntimeApp 只读查询会话累计金额和撤销状态 |
@@ -57,10 +57,20 @@ EVM_RPC_URL_705632405 = "https://rpc.hegota-devnet-0.ethpandaops.io"
 
 ## 数据入库和领取链接
 
-v0.5.0 支持 `ONEDO_API_ORIGIN`。默认值是 `https://app.1do.io`。本机联调可设为 `http://127.0.0.1:3317` 并启动 Core。请先确认所选服务支持 Hegotá 与新版接口。领取链接使用同一个来源，本机地址仅适合本机验证。MCP 不需要数据库密码。
+v0.6.0 支持 `ONEDO_API_ORIGIN`。默认值是 `https://app.1do.io`。本机联调可设为 `http://127.0.0.1:3317` 并启动 Core。请先确认所选服务支持 Hegotá 与新版接口。领取链接使用同一个来源，本机地址仅适合本机验证。MCP 不需要数据库密码。
 
 - `*_prepare` 仅预览。签名通过后，订单携带可执行签名公开发布，Will 交给 Core 保存。付款授权先向 Core 提交验证，数据库只保留摘要与签名指纹。审批状态中的 `stored` 是入库摘要，不能当成链上交易哈希。
 - `onedo_order_sync` 接收 market、orderHash、txHash、status。成交或取消后用成功交易的哈希同步，Core 会核验链上事件。
 - `onedo_redpacket_prepare/create/create_link` 对应 ERC-8112。金额 value 使用最小单位。 `onedo_gift_prepare/create/create_link` 对应 ERC-8114，传入 NFT 合约 asset 和 tokenId。两者都需要 wallet、to 和秒级 deadline。零地址收款表示持链接可领，备注不参与签名。
-- 普通 7702 可直接使用浏览器签名。独立 PQ 支持指定收款的红包。PQ Gift 或无指定收款人时需要外部钱包签名。使用 create_link 时另传预览中的 nonce，在本地确认页输入签名。MCP 参数中不要传签名、种子或领取链接。
+- 普通 7702 使用浏览器 EIP-712 签名。独立 PQ 使用 onedo_signTransfer 支持指定收款及持链接领取的红包和 Gift，钱包展示授权用途、收款人、资产、金额或 tokenId。使用 create_link 时另传预览中的 nonce，在本地确认页输入签名。MCP 参数中不要传签名、种子或领取链接。
 - Core 验签后使用 AES-GCM 加密领取信息。数据库保存密文，解密密钥放在链接的 # 后，只在本地确认页展示完整链接。服务器验证时能接触签名原文，必须使用可信服务。请仅分享给预期收件人。相同资产和收款人的授权可能共用 nonce，领取其中一笔会影响其他授权。
+
+
+## 交易确认与重试
+
+本地审批页在钱包发送交易后等待回执，成功后自动同步 Core。支付记录保存摘要、签名指纹、status、txHash 和 confirmedAt。红包和 Gift 的领取页自动同步，网络暂时失败时仅在本机排队保存记录 ID 和交易哈希，下次打开领取页重试。链上确认成功后不会重新发送交易。
+
+- `onedo_transfer_sync` 使用领取记录 ID 或支付摘要去掉 0x 的 ID，配合 txHash 重试同步。Core 校验收据成功、目标账户、调用类型及签名指纹。
+- `onedo_will_sync` 使用 wallet、planHash、txHash 同步执行。重置时省略 planHash，设置 reset 为 true，Core 根据账户发出的 WillReset 事件取消旧版本计划并禁用触发器。
+- DEX 和 NFTMarket 自动执行后同步成交，取消操作同步 cancelled。同步失败可使用 `onedo_order_sync` 重试。请保留原交易哈希。
+- 本阶段没有改动 Session Pay，也未实现原生帧广播或 EIP-8288 聚合。应用签名与将来的帧消息继续分开管理。

@@ -14,6 +14,7 @@ import { proofBytes, verifyAccount } from "../../smart-accounts/verification.js"
 import { appArgs, buildApp, positive, requireAccess } from "./apps.js"
 import { apps, chainId } from "./deployment.js"
 import { runtimeCall } from "./execution.js"
+import { apiOrigin, post } from "./publish.js"
 import { assertUnchanged, authorization, hegota } from "./runtime.js"
 
 const abi = parseAbi([
@@ -66,8 +67,7 @@ async function prepareAction(input: Input) {
   const { id, data } = managementCall(input)
   const ctx = await hegota()
   const account = await requireAccess(ctx, wallet, id)
-  if (account.runtimeEcdsa || !account.paymentSupported || BigInt(deadline) <= ctx.timestamp)
-    return invalid()
+  if (!account.paymentSupported || BigInt(deadline) <= ctx.timestamp) return invalid()
   const nonce = await ctx.client.readContract({
     abi,
     address: wallet,
@@ -76,7 +76,7 @@ async function prepareAction(input: Input) {
   })
   const app = apps[id]
   const call = runtimeCall(wallet, app, data)
-  const hash = hashTypedData({
+  const typedData = {
     domain: { name: "1do ExecuteWithSig", version: "1", chainId, verifyingContract: wallet },
     types: {
       ExecuteWithSig: [
@@ -97,8 +97,10 @@ async function prepareAction(input: Input) {
       nonce,
       deadline: BigInt(deadline),
     },
-  })
+  } as const
+  const hash = hashTypedData(typedData)
   return {
+    typedData,
     ctx,
     call,
     request: { kind: "manage-app", chainId, wallet, app, data, deadline },
@@ -107,21 +109,51 @@ async function prepareAction(input: Input) {
 }
 
 export async function manage(approval: BrowserApproval, input: Input) {
-  const { request, prepared } = await prepareAction(input)
+  const { request, prepared, typedData } = await prepareAction(input)
   const { wallet, deadline } = input
   const link = await approval.open(
     {
       wallet,
       chainId,
       deadline,
-      method: "onedo_signApp",
-      params: [request],
-      requireSelectedAccount: false,
+      method: prepared.account.runtimeEcdsa ? "eth_signTypedData_v4" : "onedo_signApp",
+      params: prepared.account.runtimeEcdsa
+        ? [
+            wallet,
+            JSON.stringify(
+              {
+                ...typedData,
+                types: {
+                  ...typedData.types,
+                  EIP712Domain: [
+                    { name: "name", type: "string" },
+                    { name: "version", type: "string" },
+                    { name: "chainId", type: "uint256" },
+                    { name: "verifyingContract", type: "address" },
+                  ],
+                },
+              },
+              (_, v) => (typeof v === "bigint" ? v.toString() : v),
+            ),
+          ]
+        : [request],
+      requireSelectedAccount: prepared.account.runtimeEcdsa,
       execution: { operation: input.action.kind },
-      transactionProof: true,
+      transactionProof: !prepared.account.runtimeEcdsa,
     },
-    proofBytes + 1024,
-    async (data) => {
+    prepared.account.runtimeEcdsa ? 65 : proofBytes + 1024,
+    async (proofInput) => {
+      const data = prepared.account.runtimeEcdsa
+        ? encodeFunctionData({
+            abi,
+            functionName: "executeWithSig",
+            args: [
+              { target: wallet, value: 0n, data: (await prepareAction(input)).call.data },
+              BigInt(deadline),
+              proofInput,
+            ],
+          })
+        : proofInput
       const { ctx, prepared: current, call } = await prepareAction(input)
       assertUnchanged(prepared, current)
       const decoded = decodeFunctionData({ abi, data })
@@ -132,13 +164,33 @@ export async function manage(approval: BrowserApproval, input: Input) {
         signed.value !== 0n ||
         signed.data !== call.data ||
         expiry !== BigInt(deadline) ||
-        !bytes(proofBytes).safeParse(proof).success ||
+        !bytes(prepared.account.runtimeEcdsa ? 65 : proofBytes).safeParse(proof).success ||
         encodeFunctionData({ abi, functionName: "executeWithSig", args: decoded.args }) !== data
       )
         return false
       if (!(await verifyAccount(ctx, wallet, current.authorizationHash, proof as Hex))) return false
       return { to: wallet, data, result: "wrapped" }
     },
+    input.action.kind === "cancelOrder"
+      ? async (txHash) => {
+          const built = buildApp({
+            wallet,
+            primaryType:
+              input.action.kind === "cancelOrder"
+                ? input.action.primaryType
+                : "TokenForNativeOrder",
+            message: input.action.kind === "cancelOrder" ? input.action.message : {},
+          })
+          await post(
+            apiOrigin(),
+            `/api/${built.app === "dex" ? "dex" : "nftmarket"}/orders`,
+            { orderHash: built.authorizationHash, txHash, status: "cancelled" },
+            "PATCH",
+          )
+        }
+      : async (txHash) => {
+          await post(apiOrigin(), "/api/will/invalidation", { wallet, chainId, txHash })
+        },
   )
   return { ...prepared, ...link }
 }

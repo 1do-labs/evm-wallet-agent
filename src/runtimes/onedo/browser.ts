@@ -1,3 +1,4 @@
+import { zeroAddress } from "viem"
 import type { BrowserRequest } from "../../smart-accounts/approval.js"
 import type { prepareApp } from "./apps.js"
 import type { prepareClaim } from "./claims.js"
@@ -30,10 +31,21 @@ export function browserRequest(
   }
   if (!account.paymentSupported) throw new Error("Unsupported delegated wallet")
   if ("request" in prepared) {
+    const req = prepared.request
+    const gift = "tokenId" in req
+    const claim = "claimPurpose" in prepared || gift || req.to === zeroAddress
     return {
       ...base,
-      method: "onedo_signPayment",
-      params: [prepared.request],
+      method: claim ? "onedo_signTransfer" : "onedo_signPayment",
+      params: [
+        claim
+          ? {
+              ...req,
+              ...("tokenId" in req ? { value: req.tokenId, tokenId: undefined } : {}),
+              purpose: gift ? "gift" : "redpacket",
+            }
+          : req,
+      ],
       requireSelectedAccount: false,
     }
   }

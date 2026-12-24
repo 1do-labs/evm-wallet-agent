@@ -181,6 +181,16 @@ describe("verification and routing", () => {
     }
     expect(browserRequest(next).method).toBe("onedo_signPayment")
     expect(browserRequest(next).params).toEqual([original.request])
+    const claim = { ...next, claimPurpose: "redpacket" as const }
+    expect(browserRequest(claim).method).toBe("onedo_signTransfer")
+    expect(browserRequest(claim).params).toEqual([{ ...original.request, purpose: "redpacket" }])
+    const { value: _value, ...giftFields } = original.request
+    const gift = {
+      ...next,
+      claimPurpose: "gift" as const,
+      request: { ...giftFields, tokenId: "0" },
+    }
+    expect(browserRequest(gift).params).toEqual([{ ...giftFields, value: "0", purpose: "gift" }])
     expect(() => assertUnchanged(original, next)).toThrow()
     expect(() =>
       assertUnchanged(next, { ...next, account: { ...next.account, keyEpoch: 1n } }),

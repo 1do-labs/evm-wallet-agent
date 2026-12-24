@@ -81,6 +81,7 @@ export async function prepareClaim(ctx: Awaited<ReturnType<typeof hegota>>, inpu
   return {
     ...(await authorization(ctx, account, hashTypedData(typedData))),
     typedData,
+    claimPurpose: nft ? ("gift" as const) : ("redpacket" as const),
     request: { chainId, ...message },
   }
 }
@@ -91,9 +92,7 @@ export function claimTools(approval: BrowserApproval) {
     if (action === "prepare") return prepared
     const purpose = "tokenId" in input ? "gift" : "redpacket"
     const origin = apiOrigin()
-    const external =
-      action === "create_link" ||
-      (!prepared.account.runtimeEcdsa && (purpose === "gift" || input.to === zeroAddress))
+    const external = action === "create_link"
     const request = external
       ? {
           chainId,
@@ -145,7 +144,7 @@ export function claimTools(approval: BrowserApproval) {
         ? "Prepare unsigned typed data."
         : (action === "create_link"
             ? "Verify an external wallet signature on the local page."
-            : "Sign via browser, or import a signature locally for unsupported PQ requests.") +
+            : "Sign in the browser wallet using its supported account algorithm.") +
           " Show the approval URL to the user. Never fetch it or ask for the signature or claim URL."
     const schema = action === "create_link" ? { ...base, nonce: uint } : base
     return [
