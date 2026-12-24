@@ -41,7 +41,7 @@ export const toolDefinitions: Tool[] = [
   },
   {
     name: "sign_message",
-    description: "Sign a message with the connected wallet",
+    description: "Sign a message with the connected conventional wallet (ECDSA only). Never use for PQ accounts.",
     inputSchema: {
       type: "object",
       properties: {
@@ -55,7 +55,7 @@ export const toolDefinitions: Tool[] = [
   },
   {
     name: "sign_typed_data",
-    description: "Sign EIP-712 typed data",
+    description: "Sign EIP-712 typed data with the conventional wallet (ECDSA only). Never use for PQ accounts.",
     inputSchema: {
       type: "object",
       properties: {

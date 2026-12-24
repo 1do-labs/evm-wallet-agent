@@ -7,15 +7,17 @@ on:
 
 permissions:
   contents: write
-  packages: write
+
 
 jobs:
   build:
     name: Build and Test
+    outputs:
+      npm: ${{ steps.registry.outputs.enabled }}
     runs-on: ubuntu-latest
     env:
       NODE_ENV: test
-    
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -40,10 +42,10 @@ jobs:
       run: bun run typecheck:src
 
     - name: Run linter
-      run: bunx biome check src/erc7702 test/erc7702
+      run: bunx biome check src/erc7702 test/erc7702 src/smart-accounts src/runtimes test/smart-accounts
 
     - name: Run focused tests
-      run: bun test test/erc7702
+      run: bun test test/erc7702 test/smart-accounts
 
     - name: Build project
       run: bun run build
@@ -59,20 +61,31 @@ jobs:
 
     - name: Create tarball
       run: |
-        tar -czf evm-wallet-agent-${{ github.ref_name }}.tar.gz dist/ package.json README.md LICENSE
+        npm pack --ignore-scripts
+        mv "evm-wallet-agent-${GITHUB_REF_NAME#v}.tgz" "evm-wallet-agent-$GITHUB_REF_NAME.tgz"
+
+    - name: Check optional npm publishing
+      id: registry
+      env:
+        CONFIGURED: ${{ secrets.NPM_TOKEN != '' }}
+      run: |
+        echo "enabled=$CONFIGURED" >> "$GITHUB_OUTPUT"
+        if [ "$CONFIGURED" != true ]; then
+          echo 'GitHub package only. No NPM_TOKEN configured.' >> "$GITHUB_STEP_SUMMARY"
+        fi
 
     - name: Upload build artifact
       uses: actions/upload-artifact@v4
       with:
         name: build-artifact
-        path: evm-wallet-agent-${{ github.ref_name }}.tar.gz
+        path: evm-wallet-agent-${{ github.ref_name }}.tgz
         retention-days: 1
 
   release:
     name: Create Release
     needs: build
     runs-on: ubuntu-latest
-    
+
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
@@ -85,46 +98,26 @@ jobs:
     - name: Create Release
       uses: softprops/action-gh-release@v2
       with:
-        files: evm-wallet-agent-${{ github.ref_name }}.tar.gz
+        files: evm-wallet-agent-${{ github.ref_name }}.tgz
         generate_release_notes: true
         draft: false
         prerelease: ${{ contains(github.ref, '-rc') || contains(github.ref, '-beta') || contains(github.ref, '-alpha') }}
 
   publish-npm:
-    name: Publish to npm
-    needs: build
+    name: Publish release artifact to npm
+    needs: [build, release]
+    if: needs.build.outputs.npm == 'true'
     runs-on: ubuntu-latest
-    
+    permissions:
+      contents: read
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        registry-url: 'https://registry.npmjs.org'
-
-    - name: Setup Bun
-      uses: oven-sh/setup-bun@v2
-      with:
-        bun-version: latest
-
-    - name: Cache dependencies
-      uses: actions/cache@v4
-      with:
-        path: ~/.bun/install/cache
-        key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-bun-
-
-    - name: Install dependencies
-      run: bun install --frozen-lockfile
-
-    - name: Build project
-      run: bun run build
-
-    - name: Publish to npm
-      run: npm publish
-      env:
-        NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-artifact
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm publish "./evm-wallet-agent-$GITHUB_REF_NAME.tgz"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -1,0 +1,144 @@
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js"
+import {
+  decodeFunctionData,
+  encodeFunctionData,
+  type Hex,
+  hashTypedData,
+  keccak256,
+  parseAbi,
+} from "viem"
+import { z } from "zod"
+import type { BrowserApproval } from "../../smart-accounts/approval.js"
+import { address, bytes } from "../../smart-accounts/tools.js"
+import { proofBytes, verifyAccount } from "../../smart-accounts/verification.js"
+import { appArgs, buildApp, positive, requireAccess } from "./apps.js"
+import { apps, chainId } from "./deployment.js"
+import { runtimeCall } from "./execution.js"
+import { assertUnchanged, authorization, hegota } from "./runtime.js"
+
+const abi = parseAbi([
+  "function resetWill()",
+  "function executeWithSigNonce() view returns (uint256)",
+  "function executeWithSig((address target,uint256 value,bytes data) call,uint256 deadline,bytes signature) payable returns(bytes)",
+])
+export const manageArgs = {
+  wallet: address,
+  deadline: positive,
+  action: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("resetWill") }),
+    z.strictObject({
+      kind: z.literal("cancelOrder"),
+      primaryType: appArgs.primaryType,
+      message: appArgs.message,
+    }),
+  ]),
+}
+const manageSchema = z.strictObject(manageArgs)
+type Input = z.output<typeof manageSchema>
+function invalid(): never {
+  throw new McpError(
+    ErrorCode.InvalidRequest,
+    "Invalid Runtime management request or signing authority",
+  )
+}
+
+export function managementCall({ wallet, action }: Input) {
+  if (action.kind === "resetWill")
+    return { id: "will" as const, data: encodeFunctionData({ abi, functionName: "resetWill" }) }
+  const { app, typedData } = buildApp({ wallet, ...action })
+  if (app === "will") return invalid()
+  const fields = typedData.types[action.primaryType]
+  if (!fields) return invalid()
+  const cancel = [
+    {
+      name: `cancelSigned${action.primaryType}`,
+      type: "function",
+      stateMutability: "nonpayable",
+      inputs: [{ type: "tuple", name: "order", components: fields }],
+      outputs: [],
+    },
+  ] as const
+  return { id: app, data: encodeFunctionData({ abi: cancel, args: [typedData.message] }) }
+}
+
+async function prepareAction(input: Input) {
+  const { wallet, deadline } = input
+  const { id, data } = managementCall(input)
+  const ctx = await hegota()
+  const account = await requireAccess(ctx, wallet, id)
+  if (account.runtimeEcdsa || !account.paymentSupported || BigInt(deadline) <= ctx.timestamp)
+    return invalid()
+  const nonce = await ctx.client.readContract({
+    abi,
+    address: wallet,
+    blockNumber: ctx.blockNumber,
+    functionName: "executeWithSigNonce",
+  })
+  const app = apps[id]
+  const call = runtimeCall(wallet, app, data)
+  const hash = hashTypedData({
+    domain: { name: "1do ExecuteWithSig", version: "1", chainId, verifyingContract: wallet },
+    types: {
+      ExecuteWithSig: [
+        { name: "wallet", type: "address" },
+        { name: "target", type: "address" },
+        { name: "value", type: "uint256" },
+        { name: "dataHash", type: "bytes32" },
+        { name: "nonce", type: "uint256" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
+    primaryType: "ExecuteWithSig",
+    message: {
+      wallet,
+      target: wallet,
+      value: 0n,
+      dataHash: keccak256(call.data),
+      nonce,
+      deadline: BigInt(deadline),
+    },
+  })
+  return {
+    ctx,
+    call,
+    request: { kind: "manage-app", chainId, wallet, app, data, deadline },
+    prepared: await authorization(ctx, account, hash),
+  }
+}
+
+export async function manage(approval: BrowserApproval, input: Input) {
+  const { request, prepared } = await prepareAction(input)
+  const { wallet, deadline } = input
+  const link = await approval.open(
+    {
+      wallet,
+      chainId,
+      deadline,
+      method: "onedo_signApp",
+      params: [request],
+      requireSelectedAccount: false,
+      execution: { operation: input.action.kind },
+      transactionProof: true,
+    },
+    proofBytes + 1024,
+    async (data) => {
+      const { ctx, prepared: current, call } = await prepareAction(input)
+      assertUnchanged(prepared, current)
+      const decoded = decodeFunctionData({ abi, data })
+      if (decoded.functionName !== "executeWithSig") return false
+      const [signed, expiry, proof] = decoded.args
+      if (
+        signed.target !== wallet ||
+        signed.value !== 0n ||
+        signed.data !== call.data ||
+        expiry !== BigInt(deadline) ||
+        !bytes(proofBytes).safeParse(proof).success ||
+        encodeFunctionData({ abi, functionName: "executeWithSig", args: decoded.args }) !== data
+      )
+        return false
+      if (!(await verifyAccount(ctx, wallet, current.authorizationHash, proof as Hex))) return false
+      return { to: wallet, data, result: "wrapped" }
+    },
+  )
+  return { ...prepared, ...link }
+}

@@ -1,7 +1,7 @@
 {
   "name": "evm-wallet-agent",
-  "version": "0.3.2",
-  "description": "Neutral local MCP wallet agent for EVM wallets and ERC-7702",
+  "version": "0.4.0",
+  "description": "Local EVM wallet MCP with ERC-7702, contract and leanSPHINCS verification, and optional Runtime adapters",
   "keywords": [
     "mcp",
     "wallet",
@@ -77,6 +77,7 @@
     }
   },
   "files": [
+    "docs/smart-accounts.md",
     "dist/**/*",
     "README.md",
     "CHANGELOG.md",

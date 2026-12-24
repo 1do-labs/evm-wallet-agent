@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-17
+
+- Verify ERC-1271 and leanSPHINCS signatures in the generic wallet MCP.
+- Enable the optional 1Do adapter with `EVM_WALLET_RUNTIMES=1do`. Recognize ordinary 7702 and post-quantum accounts on Hegotá Devnet-0.
+- Review payments and App requests locally, verify signatures and confirm supported transactions separately. Include native purchases, Will execution and reset, order cancellation and test loan preparation.
+- Install the GitHub release package and remove the separate 1Do MCP registration after checking the new tools. See [setup and limitations](docs/smart-accounts.md).
+
 ## [0.3.2] - 2025-08-26
 
 ### Fixed

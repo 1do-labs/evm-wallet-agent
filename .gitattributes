@@ -1,0 +1,6 @@
+# Keep Biome's CI inputs identical across platforms.
+src/erc7702/** text eol=lf
+test/erc7702/** text eol=lf
+src/smart-accounts/** text eol=lf
+src/runtimes/** text eol=lf
+test/smart-accounts/** text eol=lf

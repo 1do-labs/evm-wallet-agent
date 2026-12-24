@@ -10,14 +10,38 @@ import {
 import { getAccount } from "@wagmi/core"
 import { getAllChains } from "./chains.js"
 import { customChains, getContainer } from "./container.js"
+import { oneDoTools } from "./runtimes/onedo/tools.js"
+import { smartAccountTools, type WalletTool } from "./smart-accounts/tools.js"
 import { toolDefinitions } from "./tools/definitions.js"
 import { handleToolCall } from "./tools/handlers.js"
 
-export function createMcpServer() {
+export function createMcpServer(runtimes = process.env.EVM_WALLET_RUNTIMES ?? "") {
+  const enabled = new Set(
+    runtimes
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
+  )
+  const factories = new Map([["1do", oneDoTools]])
+  const extensions = [...enabled].map((id) => {
+    const create = factories.get(id)
+    if (!create) throw new Error("Unsupported EVM wallet runtime")
+    return create()
+  })
+  const tools = new Map<string, WalletTool>()
+  for (const tool of [
+    ...smartAccountTools,
+    ...extensions.flatMap((extension) => extension.tools),
+  ]) {
+    const name = tool.definition.name
+    if (tools.has(name) || toolDefinitions.some((item) => item.name === name))
+      throw new Error(`Duplicate tool: ${name}`)
+    tools.set(name, tool)
+  }
   const server = new Server(
     {
       name: "evm-wallet-agent",
-      version: "0.1.0",
+      version: "0.4.0",
     },
     {
       capabilities: {
@@ -30,12 +54,18 @@ export function createMcpServer() {
   // Handle tool listing
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     return {
-      tools: toolDefinitions,
+      tools: [...toolDefinitions, ...Array.from(tools.values(), (tool) => tool.definition)],
     }
   })
 
   // Handle tool execution
-  server.setRequestHandler(CallToolRequestSchema, handleToolCall)
+  server.setRequestHandler(CallToolRequestSchema, (request) => {
+    const tool = tools.get(request.params.name)
+    return tool ? tool.execute(request.params.arguments ?? {}) : handleToolCall(request)
+  })
+  server.onclose = () => {
+    for (const extension of extensions) extension.close()
+  }
 
   // Handle resource listing
   server.setRequestHandler(ListResourcesRequestSchema, async () => {

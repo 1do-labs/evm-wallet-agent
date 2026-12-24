@@ -24,11 +24,11 @@ export const ConnectWalletArgsSchema = z.object({
   address: AddressSchema,
 })
 
-export const SignMessageArgsSchema = z.object({
+export const SignMessageArgsSchema = z.strictObject({
   message: z.string().min(1, "Message cannot be empty"),
 })
 
-export const SignTypedDataArgsSchema = z.object({
+export const SignTypedDataArgsSchema = z.strictObject({
   domain: z.record(z.string(), z.unknown()),
   types: z.record(z.string(), z.unknown()),
   primaryType: z.string().min(1, "Primary type is required"),

@@ -6,28 +6,28 @@ A local EVM wallet MCP server for Codex and other MCP clients. It exposes wallet
 
 ## Use with Codex
 
-### 1. Install Bun
+### 1. Install the release
 
-Install [Bun](https://bun.sh/) 1.2+ and verify it:
+Use Node.js 20+ and npm to install the GitHub release:
 
 ```bash
-bun --version
+npm install -g https://github.com/1do-labs/evm-wallet-agent/releases/download/v0.4.0/evm-wallet-agent-v0.4.0.tgz
 ```
 
-Node.js 20+ is also required for the build scripts.
+Building from source also requires [Bun](https://bun.sh/). See [smart accounts](docs/smart-accounts.md) for local paths and the optional 1Do adapter.
 
 ### 2. Add the MCP server to Codex
 
 The command below registers this server with the Codex CLI. Codex starts it locally when a session needs a wallet tool.
 
 ```bash
-codex mcp add evm-wallet-agent -- bunx evm-wallet-agent@latest
+codex mcp add evm-wallet-agent -- evm-wallet-agent
 ```
 
-To run the published package directly:
+For Hegotá Devnet-0 with 1Do enabled, use this registration in place of the command above:
 
 ```bash
-bunx evm-wallet-agent@latest
+codex mcp add evm-wallet-agent --env EVM_WALLET_RUNTIMES=1do --env EVM_RPC_URL_705632405=https://rpc.hegota-devnet-0.ethpandaops.io -- evm-wallet-agent
 ```
 
 Check the registration with:
@@ -87,7 +87,14 @@ erc7702_activate
 erc7702_wait_transaction
 ```
 
-Protocol-specific Runtime Apps are separate MCP servers. This repository supplies the neutral wallet and signing boundary they can call; it does not embed a 1Do-specific app.
+### Smart accounts and optional runtimes
+
+The local server includes ERC-1271 account checks and leanSPHINCS verification. Runtime adapters
+are opt-in. The built-in 1Do adapter uses Hegotá Devnet-0 and needs no second MCP registration.
+See [smart accounts](docs/smart-accounts.md) for local build instructions, approval flow and limits.
+
+普通 7702 与抗量子账户可以在同一进程中使用。设置 `EVM_WALLET_RUNTIMES=1do` 启用
+1Do 工具。签名由浏览器钱包确认，MCP 不接收抗量子种子。见[使用说明](docs/smart-accounts.md)。
 
 ## Network configuration
 
@@ -104,8 +111,8 @@ The suffix is the numeric chain ID. Keep RPC URLs private when they contain cred
 ```bash
 bun install --frozen-lockfile
 bun run typecheck:src
-bunx biome check src/erc7702 test/erc7702
-bun test test/erc7702
+bunx biome check src/erc7702 test/erc7702 src/smart-accounts src/runtimes test/smart-accounts
+bun test test/erc7702 test/smart-accounts
 bun run build
 ```
 

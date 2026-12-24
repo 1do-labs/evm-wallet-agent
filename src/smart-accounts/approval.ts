@@ -1,0 +1,225 @@
+import { randomBytes } from "node:crypto"
+import { createServer } from "node:http"
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js"
+import type { Hex } from "viem"
+
+// One local page per approval. Signing and confirmation stay in the injected wallet.
+// The local verifier sees the proof in memory. The MCP client only sees approval status.
+type Verification = boolean | { to: Hex; data: Hex; value?: Hex; result?: "bytes" | "wrapped" }
+export class BrowserApproval {
+  constructor(private readonly ttlMs = 180000) {}
+  private stop?: () => void
+  private state = "idle"
+
+  status() {
+    return { status: this.state }
+  }
+
+  close() {
+    this.stop?.()
+  }
+
+  async open(
+    input: BrowserRequest,
+    proofBytes: number,
+    verify: (proof: Hex) => Promise<Verification>,
+  ) {
+    if (this.stop) throw new McpError(ErrorCode.InvalidRequest, "Close the pending approval first")
+    const path = `/${randomBytes(24).toString("hex")}`
+    const nonce = randomBytes(18).toString("base64")
+    let host = ""
+    const finish = (state: string) => {
+      if (this.stop !== cancel) return
+      this.state = state
+      this.stop = undefined
+      clearTimeout(timer)
+      server.close()
+    }
+    const cancel = () => finish("cancelled")
+    const server = createServer(
+      { requestTimeout: 10000, headersTimeout: 5000 },
+      async (req, res) => {
+        res.setHeader("Cache-Control", "no-store")
+        res.setHeader("Referrer-Policy", "no-referrer")
+        res.setHeader("X-Content-Type-Options", "nosniff")
+        res.setHeader(
+          "Content-Security-Policy",
+          `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; script-src 'nonce-${nonce}'`,
+        )
+        if (this.stop !== cancel || req.headers.host !== host || req.url !== path) {
+          res.writeHead(404).end()
+          return
+        }
+        if (req.method === "GET" && this.state === "waiting") {
+          this.state = "opened"
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(page(nonce, input))
+          return
+        }
+        if (
+          req.method !== "POST" ||
+          req.headers.origin !== `http://${host}` ||
+          req.headers["content-type"] !== "text/plain" ||
+          !["opened", "signing"].includes(this.state)
+        ) {
+          res.writeHead(403).end()
+          return
+        }
+        const readyForProof = this.state === "signing"
+        this.state = "verifying"
+        try {
+          let body = ""
+          for await (const chunk of req) {
+            body += chunk.toString()
+            if (body.length > 2 + proofBytes * 2) throw new Error("Oversized proof")
+          }
+          if (body === "start" && !readyForProof && this.stop === cancel) {
+            this.state = "signing"
+            res.writeHead(204).end()
+            return
+          }
+          if (body === "cancel") {
+            cancel()
+            res.writeHead(204).end()
+            return
+          }
+          if (
+            !readyForProof ||
+            this.stop !== cancel ||
+            !(
+              input.transactionProof
+                ? /^0x(?:[0-9a-f]{2})+$/i
+                : new RegExp(`^0x[0-9a-fA-F]{${proofBytes * 2}}$`)
+            ).test(body)
+          )
+            throw new Error("Invalid approval")
+          const verified = await verify(body as Hex)
+          if (!verified || this.stop !== cancel) throw new Error("Invalid approval")
+          finish("verified")
+          if (verified === true) res.writeHead(204).end()
+          else
+            res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(verified))
+        } catch {
+          finish("failed")
+          res.writeHead(400).end()
+        }
+      },
+    )
+    this.state = "waiting"
+    this.stop = cancel
+    const timer = setTimeout(() => finish("expired"), this.ttlMs)
+    timer.unref()
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", (error) => {
+        finish("failed")
+        reject(error)
+      })
+      server.listen(0, "127.0.0.1", resolve)
+    })
+    const bound = server.address()
+    if (!bound || typeof bound === "string" || this.stop !== cancel) {
+      server.close()
+      throw new Error("Local approval unavailable")
+    }
+    host = `127.0.0.1:${bound.port}`
+    server.unref()
+    return { url: `http://${host}${path}`, expiresInSeconds: this.ttlMs / 1000, broadcast: false }
+  }
+}
+
+export type BrowserRequest = {
+  chainId: number
+  wallet: string
+  deadline: string
+  method: string
+  params: unknown[]
+  requireSelectedAccount: boolean
+  transactionProof?: boolean
+  execution?: { operation: string; tokens?: string[] }
+}
+function page(nonce: string, input: BrowserRequest) {
+  const config = JSON.stringify(input).replaceAll("<", "\\u003c")
+  return `<!doctype html><html lang="zh"><meta charset="utf-8"><title>Wallet approval</title>
+<h2>确认钱包签名</h2><p>请核对链、账户、资产、金额（最小单位）、权限和到期时间。授权可能允许他人转移资产，请妥善保管。</p>
+<pre id="fields"></pre><button id="sign">连接钱包并请求签名</button> <button id="cancel">取消</button>
+<p id="status"></p><textarea aria-label="已验证的授权" hidden readonly rows="8" cols="80"></textarea>
+<p id="payment"></p><button id="submit" hidden>在钱包中确认并发送交易</button>
+<script nonce="${nonce}">
+const request = ${config}
+const sign = document.querySelector("#sign"), cancel = document.querySelector("#cancel")
+const statusText = document.querySelector("#status")
+const {method,params} = request
+const display = request.requireSelectedAccount ? JSON.parse(params[1]) : params[0]
+document.querySelector("#fields").textContent = JSON.stringify({method,details:display,execution:request.execution},null,2)
+const send = body => fetch(location.href,{method:"POST",headers:{"Content-Type":"text/plain"},body})
+cancel.onclick = () => {
+  sign.disabled = cancel.disabled = true
+  statusText.textContent = "已取消"
+  send("cancel").catch(()=>{})
+}
+sign.onclick = async () => {
+  sign.disabled = cancel.disabled = true
+  try {
+    const wallet = window.ethereum
+    const accounts = await wallet.request({method:"eth_requestAccounts"})
+    if (!accounts.length ||
+      (request.requireSelectedAccount && accounts[0].toLowerCase() !== request.wallet.toLowerCase())) throw Error()
+    if (Number(await wallet.request({method:"eth_chainId"})) !== request.chainId ||
+      (request.deadline !== "0" && Date.now()/1000 >= Number(request.deadline))) throw Error()
+    if (!(await send("start")).ok) throw Error()
+    statusText.textContent = "请在钱包中核对并确认"
+    const response = await wallet.request({method, params})
+    if (request.transactionProof && response?.to?.toLowerCase() !== request.wallet.toLowerCase()) throw Error()
+    const signature = request.transactionProof ? response.data : response
+    if (typeof signature !== "string") throw Error()
+    const result = await send(signature)
+    if (!result.ok) throw Error()
+    const out = document.querySelector("textarea")
+    out.value = JSON.stringify({request,signature})
+    out.hidden = false
+    statusText.textContent = "签名验证通过，尚未广播。授权仅显示在此页面。"
+    if (result.status === 200) {
+      const tx = await result.json()
+      const from = accounts[0]
+      const payment = document.querySelector("#payment")
+      const submit = document.querySelector("#submit")
+      const transaction = {from,to:tx.to,data:tx.data,value:tx.value??"0x0"}
+      const check = async () => {
+        const current = await wallet.request({method:"eth_accounts"})
+        if (current[0]?.toLowerCase() !== from.toLowerCase() ||
+          tx.to.toLowerCase() !== request.wallet.toLowerCase() ||
+          Number(await wallet.request({method:"eth_chainId"})) !== request.chainId ||
+          Date.now()/1000 >= Number(request.deadline)) throw Error()
+        const simulated = await wallet.request({method:"eth_call",params:[transaction,"latest"]})
+        const offset = "0".repeat(62) + "20"
+        const empty = offset + "0".repeat(64)
+        const expected = tx.result === "wrapped" ? offset + "0".repeat(62) + "40" + empty :
+          tx.result === "bytes" ? empty : "0".repeat(63) + "1"
+        if (simulated !== "0x" + expected) throw Error()
+        return BigInt(await wallet.request({method:"eth_estimateGas",params:[transaction]}))
+      }
+      try {
+        const gas = await check()
+        payment.textContent = "预计 Gas 用量 " + gas + "，发送账户 " + from + "，交易目标 " + tx.to + "，发送原生币 " + BigInt(transaction.value) + " wei"
+        submit.hidden = false
+        submit.onclick = async () => {
+          submit.disabled = true
+          try {
+            await check()
+            const hash = await wallet.request({method:"eth_sendTransaction",params:[transaction]})
+            if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw Error()
+            statusText.textContent = "交易已提交，尚未确认。交易哈希 " + hash
+          } catch {
+            statusText.textContent = "未确认交易提交，请在钱包中检查状态。"
+          }
+        }
+      } catch {
+        payment.textContent = "交易模拟或费用估算未通过，未发送交易。"
+      }
+    }
+  } catch {
+    statusText.textContent = "签名已取消、已过期或未通过验证。请检查钱包与网络。"
+    send("cancel").catch(()=>{})
+  }
+}
+</script></html>`
+}

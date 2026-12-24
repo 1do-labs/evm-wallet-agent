@@ -35,9 +35,9 @@ jobs:
       - name: Run source type checking
         run: bun run typecheck:src
       - name: Run linter
-        run: bunx biome check src/erc7702 test/erc7702
+        run: bunx biome check src/erc7702 test/erc7702 src/smart-accounts src/runtimes test/smart-accounts
       - name: Run focused tests
-        run: bun test test/erc7702/runtime.test.ts
+        run: bun test test/erc7702/runtime.test.ts test/smart-accounts
       - name: Build project
         run: bun run build
       - name: Verify build output

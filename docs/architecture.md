@@ -2,7 +2,7 @@
 
 ## 中文
 
-仓库只负责通用 EVM 钱包能力。MCP 请求经过 Handler、Effects 和 Adapter，最后由 viem 访问链或签名。
+钱包核心负责通用 EVM 能力与签名校验。可选适配器通过同一 MCP 入口注册，独立管理审批状态。
 
 ```text
 MCP stdio → server.ts → tools/handlers.ts
@@ -14,7 +14,8 @@ MCP stdio → server.ts → tools/handlers.ts
 - `effects/` 实现余额、交易、代币和合约操作。
 - `adapters/` 隔离 Wagmi、私钥和链实现。
 - `erc7702/` 处理通用委托、授权签名、type-4 交易和回执。
-- 协议部署地址、App 权限和专用 calldata 由协议自己的 MCP 仓库负责。
+- `smart-accounts/` 提供 ERC-1271、leanSPHINCS 验签和本机浏览器审批。
+- `runtimes/onedo/` 隔离部署地址、App 权限、签名域和协议专用 calldata。见[接入说明](smart-accounts.md)。
 
 ## English
 
@@ -24,4 +25,4 @@ This repository provides neutral EVM wallet capabilities. MCP requests flow thro
 - `effects/` implements wallet, transaction, token, and contract operations.
 - `adapters/` isolates Wagmi, private-key, and chain implementations.
 - `erc7702/` handles generic delegation, authorization signing, type-4 transactions, and receipts.
-- Protocol deployment addresses, app permissions, and protocol calldata belong in the protocol's own MCP repository.
+- Optional adapters under `runtimes/` own protocol deployments, permissions, signing domains and calldata. They share one server with the neutral tools in `smart-accounts/`.

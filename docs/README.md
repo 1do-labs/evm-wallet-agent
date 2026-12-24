@@ -95,7 +95,8 @@ Encrypted key management, advanced features, Hyperliquid integration, and extend
 
 ### Claude Code
 ```bash
-claude mcp add evm-wallet-agent bunx evm-wallet-agent@latest
+npm install -g https://github.com/1do-labs/evm-wallet-agent/releases/download/v0.4.0/evm-wallet-agent-v0.4.0.tgz
+claude mcp add evm-wallet-agent -- evm-wallet-agent
 ```
 
 ### Cursor

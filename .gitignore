@@ -31,6 +31,7 @@ yarn-error.log*
 
 # WalletAgent runtime storage
 .wallet-agent/
+.evm-wallet-agent/
 
 # Testing
 coverage/
