@@ -12,8 +12,6 @@ permissions:
 jobs:
   build:
     name: Build and Test
-    outputs:
-      npm: ${{ steps.registry.outputs.enabled }}
     runs-on: ubuntu-latest
     env:
       NODE_ENV: test
@@ -64,16 +62,6 @@ jobs:
         npm pack --ignore-scripts
         mv "evm-wallet-agent-${GITHUB_REF_NAME#v}.tgz" "evm-wallet-agent-$GITHUB_REF_NAME.tgz"
 
-    - name: Check optional npm publishing
-      id: registry
-      env:
-        CONFIGURED: ${{ secrets.NPM_TOKEN != '' }}
-      run: |
-        echo "enabled=$CONFIGURED" >> "$GITHUB_OUTPUT"
-        if [ "$CONFIGURED" != true ]; then
-          echo 'GitHub package only. Configure NPM_TOKEN and run Publish existing release to npm on main with this tag.' >> "$GITHUB_STEP_SUMMARY"
-        fi
-
     - name: Upload build artifact
       uses: actions/upload-artifact@v4
       with:
@@ -106,7 +94,7 @@ jobs:
   publish-npm:
     name: Publish release artifact to npm
     needs: [build, release]
-    if: needs.build.outputs.npm == 'true'
+    environment: NPM_TOKEN
     runs-on: ubuntu-latest
     permissions:
       contents: read
