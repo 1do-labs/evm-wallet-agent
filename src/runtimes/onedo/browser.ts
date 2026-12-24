@@ -1,9 +1,13 @@
 import type { BrowserRequest } from "../../smart-accounts/approval.js"
 import type { prepareApp } from "./apps.js"
+import type { prepareClaim } from "./claims.js"
 import type { Prepared } from "./runtime.js"
 
 export function browserRequest(
-  prepared: Prepared | Awaited<ReturnType<typeof prepareApp>>,
+  prepared:
+    | Prepared
+    | Awaited<ReturnType<typeof prepareClaim>>
+    | Awaited<ReturnType<typeof prepareApp>>,
 ): BrowserRequest {
   const { account, typedData } = prepared
   const { wallet, chainId } = account

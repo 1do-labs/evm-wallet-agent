@@ -5,14 +5,24 @@ import type { Hex } from "viem"
 
 // One local page per approval. Signing and confirmation stay in the injected wallet.
 // The local verifier sees the proof in memory. The MCP client only sees approval status.
-type Verification = boolean | { to: Hex; data: Hex; value?: Hex; result?: "bytes" | "wrapped" }
+type Verification =
+  | boolean
+  | {
+      stored?: string
+      link?: string
+      to?: Hex
+      data?: Hex
+      value?: Hex
+      result?: "bytes" | "wrapped"
+    }
 export class BrowserApproval {
   constructor(private readonly ttlMs = 180000) {}
   private stop?: () => void
   private state = "idle"
+  private stored?: string
 
   status() {
-    return { status: this.state }
+    return { status: this.state, ...(this.stored ? { stored: this.stored } : {}) }
   }
 
   close() {
@@ -94,6 +104,7 @@ export class BrowserApproval {
             throw new Error("Invalid approval")
           const verified = await verify(body as Hex)
           if (!verified || this.stop !== cancel) throw new Error("Invalid approval")
+          if (typeof verified === "object") this.stored = verified.stored
           finish("verified")
           if (verified === true) res.writeHead(204).end()
           else
@@ -104,6 +115,7 @@ export class BrowserApproval {
         }
       },
     )
+    this.stored = undefined
     this.state = "waiting"
     this.stop = cancel
     const timer = setTimeout(() => finish("expired"), this.ttlMs)
@@ -133,7 +145,9 @@ export type BrowserRequest = {
   method: string
   params: unknown[]
   requireSelectedAccount: boolean
+  external?: boolean
   transactionProof?: boolean
+  storage?: { origin: string; action: string }
   execution?: { operation: string; tokens?: string[] }
 }
 function page(nonce: string, input: BrowserRequest) {
@@ -148,8 +162,16 @@ const request = ${config}
 const sign = document.querySelector("#sign"), cancel = document.querySelector("#cancel")
 const statusText = document.querySelector("#status")
 const {method,params} = request
+const external = document.createElement("textarea")
+if(request.external) {
+  external.placeholder="仅粘贴外部钱包签出的 0x 签名，严禁输入私钥、助记词或种子"
+  external.cols=80
+  external.rows=4
+  sign.before(external)
+  sign.textContent="验证签名并生成领取链接"
+}
 const display = request.requireSelectedAccount ? JSON.parse(params[1]) : params[0]
-document.querySelector("#fields").textContent = JSON.stringify({method,details:display,execution:request.execution},null,2)
+document.querySelector("#fields").textContent = JSON.stringify({method,details:display,storage:request.storage,execution:request.execution},null,2)
 const send = body => fetch(location.href,{method:"POST",headers:{"Content-Type":"text/plain"},body})
 cancel.onclick = () => {
   sign.disabled = cancel.disabled = true
@@ -160,25 +182,35 @@ sign.onclick = async () => {
   sign.disabled = cancel.disabled = true
   try {
     const wallet = window.ethereum
-    const accounts = await wallet.request({method:"eth_requestAccounts"})
-    if (!accounts.length ||
+    const accounts = request.external ? [] : await wallet.request({method:"eth_requestAccounts"})
+    if ((!request.external && !accounts.length) ||
       (request.requireSelectedAccount && accounts[0].toLowerCase() !== request.wallet.toLowerCase())) throw Error()
-    if (Number(await wallet.request({method:"eth_chainId"})) !== request.chainId ||
+    if ((!request.external && Number(await wallet.request({method:"eth_chainId"})) !== request.chainId) ||
       (request.deadline !== "0" && Date.now()/1000 >= Number(request.deadline))) throw Error()
     if (!(await send("start")).ok) throw Error()
     statusText.textContent = "请在钱包中核对并确认"
-    const response = await wallet.request({method, params})
+    const response = request.external ? external.value.trim() : await wallet.request({method, params})
+    external.value = ""
     if (request.transactionProof && response?.to?.toLowerCase() !== request.wallet.toLowerCase()) throw Error()
     const signature = request.transactionProof ? response.data : response
     if (typeof signature !== "string") throw Error()
     const result = await send(signature)
-    if (!result.ok) throw Error()
-    const out = document.querySelector("textarea")
+    if (!result.ok) {
+      statusText.textContent="签名验证或入库未完成，请先核对订单哈希和数据库。未发送交易。"
+      return
+    }
+    const out = document.querySelector("textarea[readonly]")
     out.value = JSON.stringify({request,signature})
     out.hidden = false
     statusText.textContent = "签名验证通过，尚未广播。授权仅显示在此页面。"
     if (result.status === 200) {
       const tx = await result.json()
+      if(tx.stored) statusText.textContent="签名验证通过，已入库 " + tx.stored + "。尚未广播。"
+      if(tx.link) {
+        out.value=tx.link
+        statusText.textContent+=" 请仅向预期领取人分享此链接。"
+      }
+      if(!tx.to) return
       const from = accounts[0]
       const payment = document.querySelector("#payment")
       const submit = document.querySelector("#submit")

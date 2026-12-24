@@ -1,0 +1,51 @@
+name: Publish existing release to npm
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable GitHub release tag, for example v0.5.0
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: npm-${{ inputs.tag }}
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Verify stable release and GitHub asset digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file="evm-wallet-agent-$TAG.tgz"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          jq -e --arg tag "$TAG" '.tag_name == $tag and (.draft or .prerelease | not)' release.json
+          expected=$(jq -er --arg name "$file" '.assets[] | select(.name == $name) | .digest' release.json)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file"
+          test "$expected" = "sha256:$(sha256sum "$file" | cut -d ' ' -f 1)"
+          tar -xOf "$file" package/package.json | jq -e --arg v "${TAG#v}" '.name == "evm-wallet-agent" and .version == $v and (.publishConfig.registry // "https://registry.npmjs.org") == "https://registry.npmjs.org"'
+      - name: Publish verified tarball without lifecycle scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          test -n "$NODE_AUTH_TOKEN" || { echo "::error::Configure NPM_TOKEN in Actions secrets"; exit 1; }
+          npm publish "./evm-wallet-agent-$TAG.tgz" --ignore-scripts --access public --registry=https://registry.npmjs.org
+      - name: Check published integrity
+        run: |
+          expected="sha512-$(openssl dgst -sha512 -binary "evm-wallet-agent-$TAG.tgz" | openssl base64 -A)"
+          for i in {1..6}; do
+            got=$(npm view "evm-wallet-agent@${TAG#v}" dist.integrity --prefer-online 2>/dev/null || true)
+            if [[ "$got" == "$expected" ]]; then exit 0; fi
+            sleep 10
+          done
+          exit 1

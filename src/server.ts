@@ -41,7 +41,7 @@ export function createMcpServer(runtimes = process.env.EVM_WALLET_RUNTIMES ?? ""
   const server = new Server(
     {
       name: "evm-wallet-agent",
-      version: "0.4.0",
+      version: "0.5.0",
     },
     {
       capabilities: {
@@ -172,7 +172,7 @@ This file allows you to customize how the wallet agent behaves. Write your prefe
 ## Examples
 
 ### Gas Settings
-- Always use "fast" gas prices for DEX trades  
+- Always use "fast" gas prices for DEX trades
 - Use "standard" gas for simple transfers
 - Warn me if gas cost exceeds $20
 
@@ -181,7 +181,7 @@ This file allows you to customize how the wallet agent behaves. Write your prefe
 - Always simulate high-value transactions first
 - Require confirmation for contracts I haven't used before
 
-### Preferences  
+### Preferences
 - Show transaction values in both ETH and USD
 - Prefer Polygon for small transfers (<$100)
 - Auto-retry failed transactions once with higher gas

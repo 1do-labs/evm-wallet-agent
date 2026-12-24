@@ -71,7 +71,7 @@ jobs:
       run: |
         echo "enabled=$CONFIGURED" >> "$GITHUB_OUTPUT"
         if [ "$CONFIGURED" != true ]; then
-          echo 'GitHub package only. No NPM_TOKEN configured.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'GitHub package only. Configure NPM_TOKEN and run Publish existing release to npm on main with this tag.' >> "$GITHUB_STEP_SUMMARY"
         fi
 
     - name: Upload build artifact
@@ -118,6 +118,6 @@ jobs:
         with:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
-      - run: npm publish "./evm-wallet-agent-$GITHUB_REF_NAME.tgz"
+      - run: npm publish "./evm-wallet-agent-$GITHUB_REF_NAME.tgz" --ignore-scripts --access public --registry=https://registry.npmjs.org
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

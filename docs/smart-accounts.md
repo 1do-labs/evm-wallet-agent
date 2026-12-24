@@ -1,6 +1,6 @@
 # 一个钱包 MCP，按需启用 Runtime
 
-默认启动只提供通用 EVM 工具和合约签名检查。运行时适配器在本机进程内工作，不会启动第二个 MCP，也不会自动连接 1Do 云端服务。可安装 GitHub Release 的 v0.4.0 包，或按下面的步骤从源码构建。确认新入口可列出 onedo_runtime_status 后，可用 `codex mcp remove 1do` 移除旧的单独注册，重启客户端加载新配置。
+默认启动只提供通用 EVM 工具和合约签名检查。运行时适配器在本机进程内工作，不会启动第二个 MCP，只有签名发布及回执同步等操作才会访问配置的 1Do API。可安装 GitHub Release 的 v0.4.0 包，或按下面的步骤从源码构建。确认新入口可列出 onedo_runtime_status 后，可用 `codex mcp remove 1do` 移除旧的单独注册，重启客户端加载新配置。
 
 ## 本地启动
 
@@ -39,7 +39,7 @@ EVM_RPC_URL_705632405 = "https://rpc.hegota-devnet-0.ethpandaops.io"
 | --- | --- |
 | `verify_contract_signature` | 用 ERC-1271 检查账户是否接受业务摘要及签名 |
 | `verify_post_quantum_signature` | 传入可信验证器和代码哈希。leanSPHINCS:160-v1 使用 40 字节公钥、6772 字节签名。application 接收 32 字节签名摘要，frame 保留完整 40 字节消息。只验签，不提交帧 |
-| `onedo_app_prepare`、`onedo_app_request` | 准备和请求 DEX、NFTMarket 订单或 Will 计划签名。检查 App 启用、Registry 许可、代码哈希及 Will 版本。独立 PQ 使用 `onedo_signApp`。默认只签名，不发布订单 |
+| `onedo_app_prepare`、`onedo_app_request` | 准备和请求 DEX、NFTMarket 订单或 Will 计划签名。检查 App 启用、Registry 许可、代码哈希及 Will 版本。独立 PQ 使用 `onedo_signApp`。签名通过后发布订单或保存计划，执行交易另行确认 |
 | `onedo_app_manage` | 独立 PQ 账户可使用 cancelOrder 取消指定订单，或 resetWill 作废当前版本的全部 Will 计划。签名后另行确认交易 |
 | `onedo_flashloan_prepare_test` | 仅为已登记测试借款人的所有者构建一笔借还 1 个最小单位 TestUSDC 的交易。若原先禁用，将在同一批次启用并关闭。需要外部签名器与发送方 |
 | `onedo_flashloan_quote` | 报告指定 ERC-20 在登记的贷款合约上的流动性、费用和还款额。钱包的执行权限需另查 |
@@ -47,10 +47,20 @@ EVM_RPC_URL_705632405 = "https://rpc.hegota-devnet-0.ethpandaops.io"
 | `onedo_session_prepare_grant` | 读取实际会话验证器。普通 v1 使用 sessionKey 和 salt，PQ v2 使用独立 publicKey 和 nonce。只准备授权 |
 | `onedo_session_prepare_settlement` | 按版本及 keyEpoch 生成会话摘要。仅检查已付金额和撤销状态，未验证 grant、限额及授权期限，不签名或结算 |
 
-通用 `sign_message`、`sign_typed_data` 和 7702 授权工具保留传统签名语义。不要将 PQ 请求送到这些工具。适配器不接收秘密种子，不支持原生帧广播、证明聚合或永久关闭 EOA 权限。旧云端红包、Gift 等业务接口未迁入本地适配器。
+通用 `sign_message`、`sign_typed_data` 和 7702 授权工具保留传统签名语义。不要将 PQ 请求送到这些工具。适配器不接收秘密种子，不支持原生帧广播、证明聚合或永久关闭 EOA 权限。
 
 ## 请求交易
 
 仅在 `onedo_app_request` 显式设置 `execute: true` 时才会请求结算。签名后先模拟，再由连接的账户单独确认发送。对 TokenForNativeOrder、NftForNativeOrder，连接账户也是买家，支付原生币并收取资产。其他订单只提供签名。WillPlan 还要提供 `tokens`，列出本次分配的 ERC-20 合约，不能重复。激活计划后，其他人可按该计划继续执行。使用 resetWill 前请检查当前版本下的所有计划。
 
 真实测试的 6 笔公开交易保存在 [只读测试](https://github.com/1do-labs/evm-wallet-agent/blob/v0.4.0/test/smart-accounts/hegota.test.ts)。覆盖 ERC-8112 支付、两笔原生币买入、Will 激活与重置以及测试闪电贷。前五项操作通过浏览器扩展确认，闪电贷使用独立测试签名器。只读测试不会再次签名。
+
+## 数据入库和领取链接
+
+v0.5.0 支持 `ONEDO_API_ORIGIN`。默认值是 `https://app.1do.io`。本机联调可设为 `http://127.0.0.1:3317` 并启动 Core。请先确认所选服务支持 Hegotá 与新版接口。领取链接使用同一个来源，本机地址仅适合本机验证。MCP 不需要数据库密码。
+
+- `*_prepare` 仅预览。签名通过后，订单携带可执行签名公开发布，Will 交给 Core 保存。付款授权先向 Core 提交验证，数据库只保留摘要与签名指纹。审批状态中的 `stored` 是入库摘要，不能当成链上交易哈希。
+- `onedo_order_sync` 接收 market、orderHash、txHash、status。成交或取消后用成功交易的哈希同步，Core 会核验链上事件。
+- `onedo_redpacket_prepare/create/create_link` 对应 ERC-8112。金额 value 使用最小单位。 `onedo_gift_prepare/create/create_link` 对应 ERC-8114，传入 NFT 合约 asset 和 tokenId。两者都需要 wallet、to 和秒级 deadline。零地址收款表示持链接可领，备注不参与签名。
+- 普通 7702 可直接使用浏览器签名。独立 PQ 支持指定收款的红包。PQ Gift 或无指定收款人时需要外部钱包签名。使用 create_link 时另传预览中的 nonce，在本地确认页输入签名。MCP 参数中不要传签名、种子或领取链接。
+- Core 验签后使用 AES-GCM 加密领取信息。数据库保存密文，解密密钥放在链接的 # 后，只在本地确认页展示完整链接。服务器验证时能接触签名原文，必须使用可信服务。请仅分享给预期收件人。相同资产和收款人的授权可能共用 nonce，领取其中一笔会影响其他授权。

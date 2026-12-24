@@ -11,8 +11,10 @@ A local EVM wallet MCP server for Codex and other MCP clients. It exposes wallet
 Use Node.js 20+ and npm to install the GitHub release:
 
 ```bash
-npm install -g https://github.com/1do-labs/evm-wallet-agent/releases/download/v0.4.0/evm-wallet-agent-v0.4.0.tgz
+npm install -g https://github.com/1do-labs/evm-wallet-agent/releases/download/v0.5.0/evm-wallet-agent-v0.5.0.tgz
 ```
+
+Version 0.5.0 adds signed order publication, payment receipts and encrypted gift links. With the optional 1Do adapter, configure `ONEDO_API_ORIGIN` to point at a trusted Core server. Confirming an order publishes an executable signature. See [storage and signing](docs/smart-accounts.md) before approving.
 
 Building from source also requires [Bun](https://bun.sh/). See [smart accounts](docs/smart-accounts.md) for local paths and the optional 1Do adapter.
 
