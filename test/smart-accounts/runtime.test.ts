@@ -12,6 +12,7 @@ import {
   parseAbi,
   zeroAddress,
 } from "viem"
+import { version } from "../../package.json"
 import { buildApp, sessionState } from "../../src/runtimes/onedo/apps.js"
 import { browserRequest } from "../../src/runtimes/onedo/browser.js"
 import { chainId } from "../../src/runtimes/onedo/deployment.js"
@@ -37,6 +38,7 @@ describe("single-server MCP", () => {
       const [a, b] = InMemoryTransport.createLinkedPair()
       await Promise.all([server.connect(a), client.connect(b)])
       try {
+        expect(client.getServerVersion()?.version).toBe(version)
         const names = (await client.listTools()).tools.map((t) => t.name)
         expect(new Set(names).size).toBe(names.length)
         for (const name of ["erc7702_status", "verify_post_quantum_signature", "sign_typed_data"])

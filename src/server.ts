@@ -1,3 +1,4 @@
+import { createRequire } from "node:module"
 import { Server } from "@modelcontextprotocol/sdk/server/index.js"
 import {
   CallToolRequestSchema,
@@ -14,6 +15,8 @@ import { oneDoTools } from "./runtimes/onedo/tools.js"
 import { smartAccountTools, type WalletTool } from "./smart-accounts/tools.js"
 import { toolDefinitions } from "./tools/definitions.js"
 import { handleToolCall } from "./tools/handlers.js"
+
+const { version } = createRequire(import.meta.url)("../package.json") as { version: string }
 
 export function createMcpServer(runtimes = process.env.EVM_WALLET_RUNTIMES ?? "") {
   const enabled = new Set(
@@ -41,7 +44,7 @@ export function createMcpServer(runtimes = process.env.EVM_WALLET_RUNTIMES ?? ""
   const server = new Server(
     {
       name: "evm-wallet-agent",
-      version: "0.6.0",
+      version,
     },
     {
       capabilities: {

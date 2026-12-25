@@ -1,6 +1,6 @@
 # 一个钱包 MCP，按需启用 Runtime
 
-默认启动只提供通用 EVM 工具和合约签名检查。运行时适配器在本机进程内工作，不会启动第二个 MCP，只有签名发布及回执同步等操作才会访问配置的 1Do API。可安装 GitHub Release 的 v0.6.1 包，或按下面的步骤从源码构建。确认新入口可列出 onedo_runtime_status 后，可用 `codex mcp remove 1do` 移除旧的单独注册，重启客户端加载新配置。
+默认启动只提供通用 EVM 工具和合约签名检查。运行时适配器在本机进程内工作，不会启动第二个 MCP，只有签名发布及回执同步等操作才会访问配置的 1Do API。可安装 GitHub Release 的 v0.6.2 包，或按下面的步骤从源码构建。确认新入口可列出 onedo_runtime_status 后，可用 `codex mcp remove 1do` 移除旧的单独注册，重启客户端加载新配置。
 
 ## 本地启动
 

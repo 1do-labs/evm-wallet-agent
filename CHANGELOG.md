@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2]
+
+- Derive the MCP handshake version from package metadata so installed releases report the correct version.
+- Verify the handshake version alongside optional Runtime tool isolation.
+
 ## [0.6.1]
 
 - Include bounded, unsigned calldata preimages for 1Do management Clear Sign. Keep EIP-712 domains, fields and digests unchanged.
