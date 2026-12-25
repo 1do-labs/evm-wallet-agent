@@ -214,7 +214,15 @@ sign.onclick = async () => {
       (request.deadline !== "0" && Date.now()/1000 >= Number(request.deadline))) throw Error()
     if (!(await send("start")).ok) throw Error()
     statusText.textContent = "请在钱包中核对并确认"
-    const response = request.external ? external.value.trim() : await wallet.request({method, params})
+    // 1Do display metadata is optional and outside the EIP-712 signed fields.
+    // Other wallets keep their standard RPC payload and confirmation behavior.
+    let signingParams = params
+    if (method === "eth_signTypedData_v4" && !wallet.isOneDo) {
+      const typed = JSON.parse(params[1])
+      const {clearSigningContext, ...standard} = typed
+      if (clearSigningContext) signingParams = [params[0], JSON.stringify(standard)]
+    }
+    const response = request.external ? external.value.trim() : await wallet.request({method, params: signingParams})
     external.value = ""
     if (request.transactionProof && response?.to?.toLowerCase() !== request.wallet.toLowerCase()) throw Error()
     const signature = request.transactionProof ? response.data : response

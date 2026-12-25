@@ -1,6 +1,6 @@
 # 一个钱包 MCP，按需启用 Runtime
 
-默认启动只提供通用 EVM 工具和合约签名检查。运行时适配器在本机进程内工作，不会启动第二个 MCP，只有签名发布及回执同步等操作才会访问配置的 1Do API。可安装 GitHub Release 的 v0.6.0 包，或按下面的步骤从源码构建。确认新入口可列出 onedo_runtime_status 后，可用 `codex mcp remove 1do` 移除旧的单独注册，重启客户端加载新配置。
+默认启动只提供通用 EVM 工具和合约签名检查。运行时适配器在本机进程内工作，不会启动第二个 MCP，只有签名发布及回执同步等操作才会访问配置的 1Do API。可安装 GitHub Release 的 v0.6.1 包，或按下面的步骤从源码构建。确认新入口可列出 onedo_runtime_status 后，可用 `codex mcp remove 1do` 移除旧的单独注册，重启客户端加载新配置。
 
 ## 本地启动
 
@@ -53,7 +53,7 @@ EVM_RPC_URL_705632405 = "https://rpc.hegota-devnet-0.ethpandaops.io"
 
 仅在 `onedo_app_request` 显式设置 `execute: true` 时才会请求结算。签名后先模拟，再由连接的账户单独确认发送。对 TokenForNativeOrder、NftForNativeOrder，连接账户也是买家，支付原生币并收取资产。其他订单只提供签名。WillPlan 还要提供 `tokens`，列出本次分配的 ERC-20 合约，不能重复。激活计划后，其他人可按该计划继续执行。使用 resetWill 前请检查当前版本下的所有计划。
 
-真实测试的 6 笔公开交易保存在 [只读测试](https://github.com/1do-labs/evm-wallet-agent/blob/v0.4.0/test/smart-accounts/hegota.test.ts)。覆盖 ERC-8112 支付、两笔原生币买入、Will 激活与重置以及测试闪电贷。前五项操作通过浏览器扩展确认，闪电贷使用独立测试签名器。只读测试不会再次签名。
+v0.4.0 的历史测试包含 6 笔公开交易，保存在 [只读测试](https://github.com/1do-labs/evm-wallet-agent/blob/v0.4.0/test/smart-accounts/hegota.test.ts)。覆盖 ERC-8112 支付、两笔原生币买入、Will 激活与重置以及测试闪电贷。前五项操作通过浏览器扩展确认，闪电贷使用独立测试签名器。只读测试不会再次签名。
 
 ## 数据入库和领取链接
 
@@ -74,3 +74,13 @@ v0.6.0 支持 `ONEDO_API_ORIGIN`。默认值是 `https://app.1do.io`。本机联
 - `onedo_will_sync` 使用 wallet、planHash、txHash 同步执行。重置时省略 planHash，设置 reset 为 true，Core 根据账户发出的 WillReset 事件取消旧版本计划并禁用触发器。
 - DEX 和 NFTMarket 自动执行后同步成交，取消操作同步 cancelled。同步失败可使用 `onedo_order_sync` 重试。请保留原交易哈希。
 - 本阶段没有改动 Session Pay，也未实现原生帧广播或 EIP-8288 聚合。应用签名与将来的帧消息继续分开管理。
+
+## 管理操作 Clear Sign 与可重复验收
+
+`onedo_app_manage` 为普通 7702 的 ExecuteWithSig 请求附带调用数据原文，作为顶层 `clearSigningContext.call`。它位于 EIP-712 签名字段之外，不改变签名摘要。新版 1Do 钱包校验链、账户、目标、金额及数据哈希，再解码固定 App 的规范调用，显示订单取消字段或 Will 全版本重置范围。PQ 确认页使用同一业务解码器。
+
+本地审批页仅向标记为 `isOneDo` 的 provider 传递这一显示上下文。其他钱包收到标准 EIP-712 对象，继续使用其自身显示能力。旧版 1Do 钱包可能拒绝该扩展字段，需要升级钱包后使用增强确认。钱包标记仅影响显示元数据的传输，不承担验签或权限判断。
+
+Core 的 [钱包验收指南](https://github.com/1do-labs/1do-core/blob/main/docs/wallet-acceptance.md) 统一说明配置、CI 无资金回归及显式启用的 Hegotá 浏览器管理测试。[业务验证记录](https://github.com/1do-labs/1do-core/blob/main/docs/wallet-chain-closure.md) 保留公开交易证据。签名种子、密码与浏览器资料不进入仓库。
+
+闪电贷继续保留为测试演示。固定测试回调合约与 owner 绑定，不为任意钱包自动部署或替换公共辅助合约。SessionPay 本轮不调整，原生帧与 EIP-8288 仍未接入。

@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1]
+
+- Include bounded, unsigned calldata preimages for 1Do management Clear Sign. Keep EIP-712 domains, fields and digests unchanged.
+- Preserve standard typed-data payloads for external wallets. Enhanced management decoding requires the matching 1Do wallet update.
+- Add shared vectors for eight order-cancellation types and Will reset, plus local-approval payload tests.
+- Document the repeatable, opt-in Hegotá wallet management acceptance workflow. Keep FlashLoan as a fixed test demonstration and leave SessionPay unchanged.
+
+## [0.6.0]
+
+- Complete payment, Red Packet and Gift receipt synchronization, with separate signature and transaction confirmations.
+- Support ordinary 7702 and independent leanSPHINCS wallets through one optional 1Do Runtime adapter.
+- Add recovery by transaction hash after database synchronization failures, and publish the same verified artifact to GitHub and npm.
+
+## [0.5.0]
+
+- Share DEX and NFTMarket signed orders with the Core business API so Agent orders appear in the Dex frontend.
+- Integrate legacy Red Packet and Gift business flows into the unified MCP entry point.
+
 ## [0.4.0] - 2026-12-17
 
 - Verify ERC-1271 and leanSPHINCS signatures in the generic wallet MCP.

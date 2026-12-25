@@ -1,5 +1,8 @@
 import { expect, it } from "bun:test"
+import { runInNewContext } from "node:vm"
+import { hashTypedData } from "viem"
 import { BrowserApproval } from "../../src/smart-accounts/approval.js"
+import vectors from "../fixtures/runtime-management-vectors.json"
 
 const request = {
   chainId: 705632405,
@@ -11,6 +14,67 @@ const request = {
 }
 const post = (url: string, body: string, origin = new URL(url).origin) =>
   fetch(url, { method: "POST", headers: { origin, "content-type": "text/plain" }, body })
+
+it("keeps external wallet requests standard and preserves the management digest", async () => {
+  for (const isOneDo of [true, false]) {
+    const vector = vectors[0]
+    const typed = {
+      domain: vector.domain,
+      types: vector.types,
+      primaryType: vector.primaryType,
+      message: vector.message,
+      clearSigningContext: vector.clearSigningContext,
+    }
+    const approval = new BrowserApproval()
+    const { url } = await approval.open(
+      {
+        ...request,
+        wallet: vector.message.wallet,
+        deadline: "4102444800",
+        method: "eth_signTypedData_v4",
+        requireSelectedAccount: true,
+        params: [vector.message.wallet, JSON.stringify(typed)],
+      },
+      4,
+      async () => true,
+    )
+    try {
+      const html = await (await fetch(url)).text()
+      const script = html.match(/<script nonce="[^"]+">([\s\S]*)<\/script>/)?.[1]
+      if (!script) throw Error("Approval script is missing")
+      const elements: Record<string, { onclick?: () => Promise<void>; before: () => void }> = {}
+      const document = {
+        querySelector: (selector: string) => {
+          elements[selector] ??= { before() {} }
+          return elements[selector]
+        },
+        createElement: () => ({}),
+      }
+      let signed: typeof typed | undefined
+      const ethereum = {
+        isOneDo,
+        request: async ({ method, params }: { method: string; params: string[] }) => {
+          if (method === "eth_requestAccounts") return [vector.message.wallet]
+          if (method === "eth_chainId") return "0x2a0f1895"
+          if (method !== "eth_signTypedData_v4") throw Error("Unexpected RPC")
+          signed = JSON.parse(params[1])
+          return "0x12345678"
+        },
+      }
+      runInNewContext(script, {
+        document,
+        window: { ethereum },
+        location: { href: url },
+        fetch: async () => ({ ok: true, status: 204 }),
+      })
+      await elements["#sign"].onclick?.()
+      expect(signed?.clearSigningContext).toEqual(isOneDo ? typed.clearSigningContext : undefined)
+      expect(hashTypedData(signed as Parameters<typeof hashTypedData>[0])).toBe(vector.digest)
+    } finally {
+      approval.close()
+    }
+  }
+})
 
 it("serves one page, requires the local origin and returns only verified status", async () => {
   const approval = new BrowserApproval()

@@ -62,21 +62,13 @@ export function managementCall({ wallet, action }: Input) {
   return { id: app, data: encodeFunctionData({ abi: cancel, args: [typedData.message] }) }
 }
 
-async function prepareAction(input: Input) {
-  const { wallet, deadline } = input
-  const { id, data } = managementCall(input)
-  const ctx = await hegota()
-  const account = await requireAccess(ctx, wallet, id)
-  if (!account.paymentSupported || BigInt(deadline) <= ctx.timestamp) return invalid()
-  const nonce = await ctx.client.readContract({
-    abi,
-    address: wallet,
-    blockNumber: ctx.blockNumber,
-    functionName: "executeWithSigNonce",
-  })
-  const app = apps[id]
-  const call = runtimeCall(wallet, app, data)
-  const typedData = {
+export function managementTypedData(
+  wallet: Input["wallet"],
+  deadline: string,
+  nonce: bigint,
+  call: { to: Input["wallet"]; data: Hex },
+) {
+  return {
     domain: { name: "1do ExecuteWithSig", version: "1", chainId, verifyingContract: wallet },
     types: {
       ExecuteWithSig: [
@@ -97,7 +89,27 @@ async function prepareAction(input: Input) {
       nonce,
       deadline: BigInt(deadline),
     },
+    // Display metadata is outside the signed EIP-712 fields. The wallet verifies
+    // its target, value and calldata preimage before displaying business intent.
+    clearSigningContext: { call: { target: wallet, value: "0", data: call.data } },
   } as const
+}
+
+async function prepareAction(input: Input) {
+  const { wallet, deadline } = input
+  const { id, data } = managementCall(input)
+  const ctx = await hegota()
+  const account = await requireAccess(ctx, wallet, id)
+  if (!account.paymentSupported || BigInt(deadline) <= ctx.timestamp) return invalid()
+  const nonce = await ctx.client.readContract({
+    abi,
+    address: wallet,
+    blockNumber: ctx.blockNumber,
+    functionName: "executeWithSigNonce",
+  })
+  const app = apps[id]
+  const call = runtimeCall(wallet, app, data)
+  const typedData = managementTypedData(wallet, deadline, nonce, call)
   const hash = hashTypedData(typedData)
   return {
     typedData,
