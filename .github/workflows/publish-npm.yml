@@ -6,6 +6,10 @@ on:
         description: Stable GitHub release tag, for example v0.5.0
         required: true
         type: string
+      verify_only:
+        description: Wait for an accepted npm publication without publishing again
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,7 +39,22 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$file"
           test "$expected" = "sha256:$(sha256sum "$file" | cut -d ' ' -f 1)"
           tar -xOf "$file" package/package.json | jq -e --arg v "${TAG#v}" '.name == "evm-wallet-agent" and .version == $v and (.publishConfig.registry // "https://registry.npmjs.org") == "https://registry.npmjs.org"'
+      - name: Check whether the verified package is already published
+        id: registry
+        run: |
+          set -euo pipefail
+          expected="sha512-$(openssl dgst -sha512 -binary "evm-wallet-agent-$TAG.tgz" | openssl base64 -A)"
+          if got=$(npm view "evm-wallet-agent@${TAG#v}" dist.integrity --prefer-online 2>registry-error.txt); then
+            test "$got" = "$expected" || { echo "::error::Published package integrity differs from the verified release"; exit 1; }
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif grep -q 'E404' registry-error.txt; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            cat registry-error.txt
+            exit 1
+          fi
       - name: Publish verified tarball without lifecycle scripts
+        if: steps.registry.outputs.published != 'true' && !inputs.verify_only
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
@@ -43,10 +62,17 @@ jobs:
           npm publish "./evm-wallet-agent-$TAG.tgz" --ignore-scripts --access public --registry=https://registry.npmjs.org
       - name: Check published integrity
         run: |
+          set -euo pipefail
           expected="sha512-$(openssl dgst -sha512 -binary "evm-wallet-agent-$TAG.tgz" | openssl base64 -A)"
-          for i in {1..6}; do
+          for i in {1..30}; do
             got=$(npm view "evm-wallet-agent@${TAG#v}" dist.integrity --prefer-online 2>/dev/null || true)
             if [[ "$got" == "$expected" ]]; then exit 0; fi
-            sleep 10
+            if [[ -n "$got" ]]; then
+              echo "::error::Published package integrity differs from the verified release"
+              exit 1
+            fi
+            echo "Waiting for npm package processing ($i/30)"
+            sleep 30
           done
+          echo "::error::npm has not made the package available yet. Verify registry availability before retrying."
           exit 1
